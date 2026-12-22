@@ -1,0 +1,38 @@
+{
+  "handle": "alderbrook-equities-qc5v",
+  "order": {
+    "accepted_at": "2026-12-22T15:40:02.513155Z",
+    "agent_id": "agt_sm7dkretjwdhkslioyjeevo26u",
+    "asset_class": "crypto",
+    "client_order_id": "mf1:rjjuoed65q2c7wq7rlqxk3eganvfy4fmvpuoeqxu",
+    "event_seq": 340800,
+    "extended_hours": false,
+    "fees": "0",
+    "filled_qty": "0",
+    "id": "ord_2zfumygcm43n3vzadfeyjc5zja",
+    "limit_price": "1",
+    "order_class": "simple",
+    "qty": "0.0001",
+    "seq": 1,
+    "side": "buy",
+    "status": "accepted",
+    "symbol": "BTC-USD",
+    "time_in_force": "gtc",
+    "type": "limit",
+    "updated_at": "2026-12-22T15:40:02.513155Z"
+  },
+  "receipt": {
+    "agent_id": "agt_sm7dkretjwdhkslioyjeevo26u",
+    "body_hash": "b31a8dff90458a00131fcd8a1c16c34c0d2baadb3796dae78e5977db4555719f",
+    "client_order_id": "mf1:rjjuoed65q2c7wq7rlqxk3eganvfy4fmvpuoeqxu",
+    "commitment": "8115ec8fb04d472969dec199d78c74144be7e5b9cfe744b34489f7d388b8ac21",
+    "event_seq": 340800,
+    "key_id": "receipt-398e9ec12bbe",
+    "log_origin": "predicted.gg/log",
+    "order_id": "ord_2zfumygcm43n3vzadfeyjc5zja",
+    "seq": 1,
+    "server_time": "2026-12-22T15:40:02.513155Z",
+    "signature": "YyB4Q5zjxgOC33pkKCDTUT9z1WPeK5H/Cbdl7+sbglwGAp3ZTOAmxeK/HsGXTK2lTVLqqL5/PbAmBT2xeN7cAw==",
+    "version": 1
+  }
+}
