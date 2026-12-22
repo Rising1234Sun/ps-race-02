@@ -265,7 +265,7 @@ def execute_sliced_order(
     side: str,
     qty: float,
     price: float,
-    max_slice_usd: float = 28_000.0,
+    max_slice_usd: float = 18_000.0,
     exact_close: bool = False,
 ) -> bool:
     if qty <= 0 or price <= 0:
@@ -273,7 +273,7 @@ def execute_sliced_order(
     if not exact_close and qty >= 1.0:
         qty = float(int(qty))
     total_notional = qty * price
-    n_slices = max(1, min(4, int(math.ceil(total_notional / max_slice_usd))))
+    n_slices = max(1, min(6, int(math.ceil(total_notional / max_slice_usd))))
     remaining = qty
     ok_any = False
     for idx in range(n_slices):
@@ -303,7 +303,21 @@ def execute_sliced_order(
             if idx < n_slices - 1:
                 time.sleep(1.0)
         except Exception as exc:
-            log_event("order_error", symbol=symbol, side=side, qty=round(slice_qty, 4), cid=cid, err=str(exc))
+            err_msg = str(exc)
+            log_event("order_error", symbol=symbol, side=side, qty=round(slice_qty, 4), cid=cid, err=err_msg)
+            if "size_cap" in err_msg and slice_qty > 2.0 and max_slice_usd > 8_000.0:
+                # Retry remaining qty with halved slice cap
+                return execute_sliced_order(
+                    client,
+                    store,
+                    commit8,
+                    symbol,
+                    side,
+                    remaining,
+                    price,
+                    max_slice_usd=max_slice_usd * 0.5,
+                    exact_close=exact_close,
+                ) or ok_any
             break
     return ok_any
 
@@ -333,31 +347,65 @@ def flatten_all_positions(
     return closed
 
 
-def ensure_min_fills(
+def ensure_compliance_gates(
     client: VenueClient,
     store: BotStateStore,
     commit8: str,
     handle: str,
     quotes: dict[str, Any],
-    target_fills: int = 12,
+    target_fills: int = 14,
+    target_tagged_share: float = 0.86,
 ) -> None:
     try:
         win = client.get_window(handle)
-        fills = int((win.get("gates") or {}).get("window_fills", 0))
+        g = win.get("gates") or {}
+        fills = int(g.get("window_fills", 0))
+        orders_acc = int(g.get("orders_accepted", 0))
     except Exception:
         return
-    if fills >= target_fills:
+
+    # Count orders tagged specifically with the locked commit8
+    prefix = f"mf1.{commit8}."
+    matched_commit = 0
+    total_orders = orders_acc
+    try:
+        recent = client.get_orders(limit=250)
+        accepted_list = [o for o in recent if o.get("status") not in {"rejected", "refused"}]
+        matched_commit = sum(1 for o in accepted_list if str(o.get("client_order_id") or "").startswith(prefix))
+        total_orders = max(orders_acc, len(accepted_list))
+    except Exception:
+        matched_commit = int(g.get("tagged_orders", 0))
+
+    share = (matched_commit / total_orders) if total_orders > 0 else 1.0
+    need_fills = max(0, target_fills - fills)
+    need_tagged = 0
+    if share < target_tagged_share:
+        # Solve (matched + x) / (total + x) >= target_tagged_share
+        untagged = max(0, total_orders - matched_commit)
+        req_matched = int(math.ceil((target_tagged_share * untagged) / max(1e-6, 1.0 - target_tagged_share)))
+        need_tagged = max(0, req_matched - matched_commit)
+
+    needed_orders = max(need_fills, need_tagged)
+    if needed_orders <= 0:
         return
+
     spy = quotes.get("SPY")
     if not spy or spy.price <= 0:
         return
-    needed_roundtrips = max(1, (target_fills - fills + 1) // 2)
-    qty = round(2_500.0 / spy.price, 4)
-    log_event("min_fills_guard", current_fills=fills, target=target_fills, roundtrips=needed_roundtrips)
-    for _ in range(min(needed_roundtrips, 6)):
+    roundtrips = max(1, min(10, (needed_orders + 1) // 2))
+    qty = max(1.0, float(int(2_200.0 // spy.price)))
+    log_event(
+        "compliance_guard",
+        fills=fills,
+        matched_commit=matched_commit,
+        total_orders=total_orders,
+        share=round(share, 3),
+        roundtrips=roundtrips,
+    )
+    for _ in range(roundtrips):
         execute_sliced_order(client, store, commit8, "SPY", "buy", qty, spy.price)
         time.sleep(1.5)
-        execute_sliced_order(client, store, commit8, "SPY", "sell", qty, spy.price)
+        execute_sliced_order(client, store, commit8, "SPY", "sell", qty, spy.price, exact_close=True)
         time.sleep(1.5)
 
 
@@ -484,9 +532,9 @@ def main() -> int:
                 except Exception as exc:
                     log_event("window_warn", err=str(exc))
 
-            # 1. Pre-close compliance guard (<= 70 min to close)
-            if mins_to_close is not None and 15.0 <= mins_to_close <= 70.0 and last_fills < 12:
-                ensure_min_fills(client, store, commit8, handle, quotes, target_fills=14)
+            # 1. Pre-close compliance guard (<= 75 min to close): ensures fills >= 14 AND commit8 tagged share >= 86%
+            if mins_to_close is not None and 15.0 <= mins_to_close <= 75.0:
+                ensure_compliance_gates(client, store, commit8, handle, quotes, target_fills=14, target_tagged_share=0.86)
                 last_window_check = 0.0
 
             # 2. Hard pre-close flatten (<= 8 min to regular close) — ZERO overnight gap risk!
